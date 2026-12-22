@@ -1,0 +1,11 @@
+# Generated Xcode project & build outputs
+*.xcodeproj
+build/
+DerivedData/
+Payload/
+*.ipa
+*.xcarchive
+
+# macOS / Windows clutter
+.DS_Store
+Thumbs.db
