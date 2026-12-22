@@ -9,6 +9,10 @@ struct FindPhoneIntent: AppIntent {
     static var authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
     static var openAppWhenRun: Bool = false
 
+    static var parameterSummary: some ParameterSummary {
+        Summary("立刻触发破静音寻机响铃")
+    }
+
     func perform() async throws -> some IntentResult & ProvidesDialog {
         do {
             _ = try await FinderAlarmManager.shared.triggerFinderAlarm(delaySeconds: 2.0)
@@ -37,23 +41,13 @@ struct FinderShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: FindPhoneIntent(),
             phrases: [
-                "用 \(.applicationName) 找手机",
-                "\(.applicationName) 快出来",
-                "\(.applicationName) 你在哪",
-                "喊 \(.applicationName) 响铃"
+                "用\(.applicationName)找手机",
+                "\(.applicationName)快出来",
+                "\(.applicationName)你在哪",
+                "让\(.applicationName)响铃"
             ],
             shortTitle: "找手机",
             systemImageName: "bell.and.waves.left.and.right.fill"
-        )
-
-        AppShortcut(
-            intent: CancelFindPhoneIntent(),
-            phrases: [
-                "用 \(.applicationName) 停止响铃",
-                "关闭 \(.applicationName) 警报"
-            ],
-            shortTitle: "停止响铃",
-            systemImageName: "bell.slash.fill"
         )
     }
 }

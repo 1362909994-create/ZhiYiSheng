@@ -1,11 +1,13 @@
 import AlarmKit
 import AppIntents
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @StateObject private var manager = FinderAlarmManager.shared
     @State private var testDelaySeconds: Int = 5
     @State private var isScheduling = false
+    @FocusState private var isTitleFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -15,11 +17,30 @@ struct ContentView: View {
                 soundSection
                 siriSetupSection
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("吱一声")
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") {
+                        dismissKeyboard()
+                    }
+                }
+            }
+            .background(
+                TapOutsideToDismissKeyboard {
+                    dismissKeyboard()
+                }
+            )
             .onAppear {
                 manager.refreshState()
             }
         }
+    }
+
+    private func dismissKeyboard() {
+        isTitleFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var statusSection: some View {
@@ -120,6 +141,11 @@ struct ContentView: View {
             }
 
             TextField("锁屏弹窗提示语", text: $manager.alertTitle)
+                .focused($isTitleFocused)
+                .submitLabel(.done)
+                .onSubmit {
+                    dismissKeyboard()
+                }
         } header: {
             Text("声音与提示文案")
         }
@@ -135,8 +161,13 @@ struct ContentView: View {
                 )
                 guideStep(
                     number: "2",
-                    title: "测试语音口令",
-                    detail: "锁屏并开启静音后，对着手机喊：「Siri，用吱一声找手机」或「Siri，吱一声快出来」。"
+                    title: "首次亮屏喊一次完成 Siri 授权",
+                    detail: "亮屏先喊一次：「Siri，用吱一声找手机」，系统会弹出一次隐私确认框，点「允许」后以后就不再弹窗。"
+                )
+                guideStep(
+                    number: "3",
+                    title: "息屏静音直接喊醒",
+                    detail: "锁屏并开启静音后，对着手机直接喊：「Siri，用吱一声找手机」或「Siri，吱一声快出来」即可破静音响铃。"
                 )
             }
             .padding(.vertical, 4)
@@ -203,6 +234,82 @@ struct ContentView: View {
             return .orange
         @unknown default:
             return .gray
+        }
+    }
+}
+
+private struct TapOutsideToDismissKeyboard: UIViewRepresentable {
+    let onDismiss: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onDismiss: onDismiss)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.isUserInteractionEnabled = false
+        DispatchQueue.main.async {
+            if let window = view.window {
+                context.coordinator.attach(to: window)
+            }
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onDismiss = onDismiss
+        DispatchQueue.main.async {
+            if let window = uiView.window {
+                context.coordinator.attach(to: window)
+            }
+        }
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onDismiss: () -> Void
+        private weak var attachedWindow: UIWindow?
+        private var tapRecognizer: UITapGestureRecognizer?
+
+        init(onDismiss: @escaping () -> Void) {
+            self.onDismiss = onDismiss
+        }
+
+        func attach(to window: UIWindow) {
+            guard attachedWindow !== window else { return }
+            detach()
+            let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+            recognizer.cancelsTouchesInView = false
+            recognizer.delegate = self
+            window.addGestureRecognizer(recognizer)
+            attachedWindow = window
+            tapRecognizer = recognizer
+        }
+
+        func detach() {
+            if let window = attachedWindow, let recognizer = tapRecognizer {
+                window.removeGestureRecognizer(recognizer)
+            }
+            attachedWindow = nil
+            tapRecognizer = nil
+        }
+
+        @objc private func handleTap() {
+            onDismiss()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var current = touch.view
+            while let view = current {
+                if view is UITextField || view is UITextView {
+                    return false
+                }
+                current = view.superview
+            }
+            return true
         }
     }
 }
