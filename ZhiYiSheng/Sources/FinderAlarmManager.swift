@@ -7,48 +7,75 @@ import SwiftUI
 struct FinderAlarmMetadata: AlarmMetadata {}
 
 enum FinderSoundOption: String, CaseIterable, Identifiable {
-    case systemDefault
+    case ttsImHere50
+    case ttsImHere100
     case customPing
+    case systemDefault
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .systemDefault:
-            return "系统闹钟铃声（最稳）"
+        case .ttsImHere50:
+            return "人声：我在这，快来找我（50% 音量 · 默认）"
+        case .ttsImHere100:
+            return "人声：我在这，快来找我（100% 洪亮版）"
         case .customPing:
-            return "内置高穿透寻机音"
+            return "高穿透三连寻机警报音"
+        case .systemDefault:
+            return "系统默认闹钟音"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .systemDefault:
-            return "直接调用 iOS 原生闹钟音，破静音最可靠"
+        case .ttsImHere50:
+            return "Gemini 3.8 TTS 循环人声，固定半幅舒适响度，关闭后保持静音与原音量"
+        case .ttsImHere100:
+            return "Gemini 3.8 TTS 循环人声满幅增强版，适合掉进沙发缝或被窝时使用"
         case .customPing:
-            return "打包在 App 内的三连高频雷达提示音"
+            return "内置高频三连雷达提示音，强穿透力"
+        case .systemDefault:
+            return "直接调用 iOS 原生闹钟铃声"
+        }
+    }
+
+    var bundledResourceName: String? {
+        switch self {
+        case .ttsImHere50:
+            return "im_here_50"
+        case .ttsImHere100:
+            return "im_here_100"
+        case .customPing:
+            return "finder_ping"
+        case .systemDefault:
+            return nil
         }
     }
 
     var alarmSound: AlertConfiguration.AlertSound {
         switch self {
-        case .systemDefault:
-            return .default
+        case .ttsImHere50:
+            return .named("im_here_50.wav")
+        case .ttsImHere100:
+            return .named("im_here_100.wav")
         case .customPing:
             return .named("finder_ping.wav")
+        case .systemDefault:
+            return .default
         }
     }
 }
 
 enum FinderPreferences {
-    private static let soundKey = "finder.selectedSound"
-    private static let alertTitleKey = "finder.alertTitle"
+    private static let soundKey = "finder.selectedSound.v2"
+    private static let alertTitleKey = "finder.alertTitle.v2"
 
     static var selectedSound: FinderSoundOption {
         get {
             guard let raw = UserDefaults.standard.string(forKey: soundKey),
                   let option = FinderSoundOption(rawValue: raw) else {
-                return .systemDefault
+                return .ttsImHere50
             }
             return option
         }
@@ -59,8 +86,8 @@ enum FinderPreferences {
 
     static var alertTitle: String {
         get {
-            let value = UserDefaults.standard.string(forKey: alertTitleKey) ?? "我在这儿呢！"
-            return value.isEmpty ? "我在这儿呢！" : value
+            let value = UserDefaults.standard.string(forKey: alertTitleKey) ?? "我在这，快来找我！"
+            return value.isEmpty ? "我在这，快来找我！" : value
         }
         set {
             UserDefaults.standard.set(newValue, forKey: alertTitleKey)
@@ -85,7 +112,8 @@ final class FinderAlarmManager: ObservableObject {
 
     @Published var authorizationState: AlarmManager.AuthorizationState = .notDetermined
     @Published var activeAlarmCount: Int = 0
-    @Published var lastStatusMessage: String = "尚未触发寻机警报"
+    @Published var lastStatusMessage: String = "已默认开启「我在这，快来找我（50% 音量）」"
+    @Published var isPreviewing: Bool = false
     @Published var selectedSound: FinderSoundOption = FinderPreferences.selectedSound {
         didSet {
             FinderPreferences.selectedSound = selectedSound
@@ -115,7 +143,7 @@ final class FinderAlarmManager: ObservableObject {
             authorizationState = state
             switch state {
             case .authorized:
-                lastStatusMessage = "已获得系统闹钟权限，可以无视静音响铃。"
+                lastStatusMessage = "已获得系统闹钟权限，可以无视静音循环播报人声。"
             case .denied:
                 lastStatusMessage = "权限被拒绝，请前往系统设置 -> 吱一声 中重新允许。"
             case .notDetermined:
@@ -129,7 +157,7 @@ final class FinderAlarmManager: ObservableObject {
     }
 
     @discardableResult
-    func triggerFinderAlarm(delaySeconds: TimeInterval = 2.0) async throws -> UUID {
+    func triggerFinderAlarm(delaySeconds: TimeInterval = 1.5) async throws -> UUID {
         let manager = AlarmManager.shared
 
         if manager.authorizationState == .notDetermined {
@@ -154,9 +182,9 @@ final class FinderAlarmManager: ObservableObject {
         let alertPresentation = AlarmPresentation.Alert(
             title: LocalizedStringResource(stringLiteral: titleText),
             stopButton: AlarmButton(
-                text: LocalizedStringResource(stringLiteral: "找到了"),
+                text: LocalizedStringResource(stringLiteral: "找到了 · 关闭"),
                 textColor: .white,
-                systemImageName: "checkmark.circle.fill"
+                systemImageName: "stop.circle.fill"
             )
         )
 
@@ -175,19 +203,29 @@ final class FinderAlarmManager: ObservableObject {
         let alarmID = UUID()
         _ = try await manager.schedule(id: alarmID, configuration: configuration)
         refreshState()
-        lastStatusMessage = "已设定 \(Int(effectiveDelay.rounded())) 秒后破静音响铃（\(soundOption.title)）。"
+        lastStatusMessage = "已设定 \(Int(effectiveDelay.rounded())) 秒后破静音循环播放（\(soundOption.title)）。"
         return alarmID
     }
 
     func cancelAllAlarms() {
         cancelAllAlarmsQuietly()
         refreshState()
-        lastStatusMessage = "已取消所有待响的寻机警报。"
+        lastStatusMessage = "已关闭寻机警报，手机继续保持原静音状态与音量。"
     }
 
-    func previewCustomSound() {
-        guard let url = Bundle.main.url(forResource: "finder_ping", withExtension: "wav") else {
-            lastStatusMessage = "未找到内置音频 finder_ping.wav"
+    func togglePreviewSelectedSound() {
+        if isPreviewing {
+            stopPreview()
+            return
+        }
+
+        guard let resourceName = selectedSound.bundledResourceName else {
+            lastStatusMessage = "「系统默认闹钟音」请直接点击上方测试响铃体验。"
+            return
+        }
+
+        guard let url = Bundle.main.url(forResource: resourceName, withExtension: "wav") else {
+            lastStatusMessage = "未找到内置音频 \(resourceName).wav"
             return
         }
 
@@ -197,12 +235,23 @@ final class FinderAlarmManager: ObservableObject {
             try session.setActive(true)
 
             previewPlayer?.stop()
-            previewPlayer = try AVAudioPlayer(contentsOf: url)
-            previewPlayer?.play()
-            lastStatusMessage = "正在试听内置寻机音（已无视静音拨片）。"
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.numberOfLoops = -1
+            player.play()
+            previewPlayer = player
+            isPreviewing = true
+            lastStatusMessage = "正在循环试听：\(selectedSound.title)（再次点击可停止）。"
         } catch {
+            isPreviewing = false
             lastStatusMessage = "试听失败：\(error.localizedDescription)"
         }
+    }
+
+    func stopPreview() {
+        previewPlayer?.stop()
+        previewPlayer = nil
+        isPreviewing = false
+        lastStatusMessage = "已停止试听。"
     }
 
     private func cancelAllAlarmsQuietly() {

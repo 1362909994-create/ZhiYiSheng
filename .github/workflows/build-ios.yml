@@ -49,6 +49,8 @@ jobs:
           set -e
           APP_PATH="build/Build/Products/Release-iphoneos/ZhiYiSheng.app"
           test -d "$APP_PATH"
+          test -f "$APP_PATH/im_here_50.wav"
+          test -f "$APP_PATH/im_here_100.wav"
           test -f "$APP_PATH/finder_ping.wav"
           /usr/libexec/PlistBuddy -c "Print :NSAlarmKitUsageDescription" "$APP_PATH/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP_PATH/Info.plist"

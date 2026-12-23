@@ -35,6 +35,9 @@ struct ContentView: View {
             .onAppear {
                 manager.refreshState()
             }
+            .onDisappear {
+                manager.stopPreview()
+            }
         }
     }
 
@@ -77,7 +80,7 @@ struct ContentView: View {
                 Button(role: .destructive) {
                     manager.cancelAllAlarms()
                 } label: {
-                    Label("取消当前寻机警报（\(manager.activeAlarmCount)）", systemImage: "stop.circle.fill")
+                    Label("关闭当前寻机警报（\(manager.activeAlarmCount)）", systemImage: "stop.circle.fill")
                 }
             }
         } header: {
@@ -94,6 +97,7 @@ struct ContentView: View {
             }
 
             Button {
+                manager.stopPreview()
                 Task {
                     isScheduling = true
                     defer { isScheduling = false }
@@ -105,7 +109,7 @@ struct ContentView: View {
                     if isScheduling {
                         ProgressView()
                     } else {
-                        Label("\(testDelaySeconds) 秒后破静音测试响铃", systemImage: "waveform.path.ecg")
+                        Label("\(testDelaySeconds) 秒后破静音测试人声响铃", systemImage: "waveform.path.ecg")
                             .font(.headline)
                     }
                     Spacer()
@@ -118,15 +122,20 @@ struct ContentView: View {
         } header: {
             Text("真机破静音实测")
         } footer: {
-            Text("把手机调成静音并开启专注模式，点击测试后立刻按电源键锁屏，等待倒计时结束即可验证是否穿透静音响铃。")
+            Text("把手机调成静音并锁屏：触发后会自动点亮锁屏并循环播报「我在这，快来找我！」，点击锁屏上的停止图标即可关闭，关闭后继续保持静音与原始音量。")
         }
     }
 
     private var soundSection: some View {
         Section {
-            Picker("响铃音效", selection: $manager.selectedSound) {
+            Picker("回复语音包", selection: $manager.selectedSound) {
                 ForEach(FinderSoundOption.allCases) { option in
                     Text(option.title).tag(option)
+                }
+            }
+            .onChange(of: manager.selectedSound) {
+                if manager.isPreviewing {
+                    manager.stopPreview()
                 }
             }
 
@@ -134,10 +143,15 @@ struct ContentView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Button {
-                manager.previewCustomSound()
-            } label: {
-                Label("试听内置高穿透寻机音", systemImage: "speaker.wave.3.fill")
+            if manager.selectedSound.bundledResourceName != nil {
+                Button {
+                    manager.togglePreviewSelectedSound()
+                } label: {
+                    Label(
+                        manager.isPreviewing ? "停止试听" : "循环试听当前语音",
+                        systemImage: manager.isPreviewing ? "stop.circle.fill" : "speaker.wave.3.fill"
+                    )
+                }
             }
 
             TextField("锁屏弹窗提示语", text: $manager.alertTitle)
@@ -147,7 +161,9 @@ struct ContentView: View {
                     dismissKeyboard()
                 }
         } header: {
-            Text("声音与提示文案")
+            Text("TTS 语音与响度设置")
+        } footer: {
+            Text("说明：AlarmKit 不修改手机静音键与媒体音量，通过内置 50% 响度人声文件控制舒适音量；点击锁屏关闭图标后恢复完全静音。")
         }
     }
 
@@ -161,13 +177,13 @@ struct ContentView: View {
                 )
                 guideStep(
                     number: "2",
-                    title: "首次亮屏喊一次完成 Siri 授权",
-                    detail: "亮屏先喊一次：「Siri，用吱一声找手机」，系统会弹出一次隐私确认框，点「允许」后以后就不再弹窗。"
+                    title: "直接用内置口令（零配置）",
+                    detail: "对着黑屏静音的手机喊：「Siri，吱一声你在哪」或「Siri，用吱一声找手机」（首次喊会弹一次隐私框，点「允许」后不再弹窗）。"
                 )
                 guideStep(
                     number: "3",
-                    title: "息屏静音直接喊醒",
-                    detail: "锁屏并开启静音后，对着手机直接喊：「Siri，用吱一声找手机」或「Siri，吱一声快出来」即可破静音响铃。"
+                    title: "绑定专属极简口令「嘿 Siri，你在哪」",
+                    detail: "打开系统「快捷指令」App → 点右上角 + → 搜索「吱一声」添加「寻机破静音响铃」→ 把这条快捷指令重命名为「你在哪」即可！以后直接喊「嘿 Siri，你在哪」就会立刻循环播报「我在这，快来找我！」。"
                 )
             }
             .padding(.vertical, 4)
@@ -201,7 +217,7 @@ struct ContentView: View {
     private var statusTitle: String {
         switch manager.authorizationState {
         case .authorized:
-            return "已就绪 · 支持无视静音响铃"
+            return "已就绪 · 支持无视静音循环人声"
         case .denied:
             return "闹钟权限被拒绝"
         case .notDetermined:
